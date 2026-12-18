@@ -1,0 +1,8 @@
+{
+  "name": "Remix MATHVERSE – Mathematics Behind Everything",
+  "description": "Design, calculate, and race mathematical vehicles inside a real-time 3D garage and physics track. Every wheel radius, gear ratio, spoiler angle, and mass parameter directly drives vehicle performance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

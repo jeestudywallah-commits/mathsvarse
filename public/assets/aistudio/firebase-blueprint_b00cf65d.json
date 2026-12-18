@@ -1,0 +1,170 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private student, teacher, or admin user profile storing PII and academy progress.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["student", "teacher", "admin"] },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "userXP": { "type": "number" },
+        "credits": { "type": "number" },
+        "streakDays": { "type": "number" },
+        "totalRaces": { "type": "number" },
+        "wins": { "type": "number" },
+        "mathsMasteryPct": { "type": "number" },
+        "topSpeedRecorded": { "type": "number" },
+        "bestLapRecorded": { "type": "number" },
+        "completedLevelIds": { "type": "array" },
+        "completedMissions": { "type": "array" },
+        "unlockedRewards": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "userXP",
+        "credits",
+        "completedLevelIds",
+        "completedMissions",
+        "unlockedRewards",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedCar": {
+      "title": "SavedCar",
+      "description": "Custom 3D car configuration saved inside a user's personal garage.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 80 },
+        "baseVehicle": { "type": "string", "maxLength": 40 },
+        "vehicleClass": { "type": "string", "maxLength": 40 },
+        "bodyShape": { "type": "string", "maxLength": 40 },
+        "paintColor": { "type": "string", "maxLength": 20 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "maxPowerKw": { "type": "number" },
+        "chassisMassKg": { "type": "number" },
+        "wheelRadius": { "type": "number" },
+        "spoilerAngle": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "baseVehicle", "bodyShape", "paintColor", "updatedAt"]
+    },
+    "SavedAssembly": {
+      "title": "SavedAssembly",
+      "description": "3D vehicle component joint assembly readiness and socket state.",
+      "type": "object",
+      "properties": {
+        "carId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "carName": { "type": "string", "maxLength": 80 },
+        "readinessPct": { "type": "number" },
+        "attachedCount": { "type": "number" },
+        "assemblyMap": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["carId", "ownerUid", "carName", "readinessPct", "assemblyMap", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public competitive racing leaderboard row (contains zero PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "level": { "type": "number" },
+        "xpScore": { "type": "number" },
+        "wins": { "type": "number" },
+        "missionsCompleted": { "type": "number" },
+        "carName": { "type": "string", "maxLength": 80 },
+        "worldName": { "type": "string", "maxLength": 80 },
+        "topSpeedKmh": { "type": "number" },
+        "category": { "type": "string", "enum": ["global", "friends", "school"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "level", "xpScore", "wins", "missionsCompleted", "updatedAt"]
+    },
+    "TeacherAssignment": {
+      "title": "TeacherAssignment",
+      "description": "Classroom math & racing assignment created by a teacher or admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherName": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 600 },
+        "worldId": { "type": "string", "maxLength": 60 },
+        "targetFormula": { "type": "string", "maxLength": 120 },
+        "xpBonus": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "createdByUid", "teacherName", "title", "description", "worldId", "status", "createdAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "In-app achievement, mission, or assignment alert scoped to a single user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 400 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "title", "message", "read", "createdAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted admin lookup record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles with role, XP, and progression arrays."
+    },
+    "/users/{userId}/cars/{carId}": {
+      "schema": { "$ref": "#/entities/SavedCar" },
+      "description": "User's saved 3D vehicle configurations."
+    },
+    "/users/{userId}/assemblies/{carId}": {
+      "schema": { "$ref": "#/entities/SavedAssembly" },
+      "description": "User's saved 3D assembly joint configurations."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "User's mission, achievement, and assignment notifications."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public competitive leaderboard entries without email PII."
+    },
+    "/assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/TeacherAssignment" },
+      "description": "Classroom racing & math assignments published by teachers/admins."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted admin UID registry."
+    }
+  }
+}

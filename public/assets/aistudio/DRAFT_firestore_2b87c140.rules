@@ -1,0 +1,395 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'kj74647688@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrapAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isTeacherOrAdmin() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['teacher', 'admin']
+      );
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role',
+          'userXP', 'credits', 'completedLevelIds',
+          'completedMissions', 'unlockedRewards',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'avatarUrl',
+          'userXP', 'credits', 'streakDays', 'totalRaces', 'wins',
+          'mathsMasteryPct', 'topSpeedRecorded', 'bestLapRecorded',
+          'completedLevelIds', 'completedMissions', 'unlockedRewards',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['student', 'teacher', 'admin'] &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
+        data.userXP is number && data.userXP >= 0 && data.userXP <= 10000000 &&
+        data.credits is number && data.credits >= 0 && data.credits <= 10000000 &&
+        (!('streakDays' in data) || (data.streakDays is number && data.streakDays >= 0 && data.streakDays <= 36500)) &&
+        (!('totalRaces' in data) || (data.totalRaces is number && data.totalRaces >= 0 && data.totalRaces <= 1000000)) &&
+        (!('wins' in data) || (data.wins is number && data.wins >= 0 && data.wins <= 1000000)) &&
+        (!('mathsMasteryPct' in data) || (data.mathsMasteryPct is number && data.mathsMasteryPct >= 0 && data.mathsMasteryPct <= 100)) &&
+        (!('topSpeedRecorded' in data) || (data.topSpeedRecorded is number && data.topSpeedRecorded >= 0 && data.topSpeedRecorded <= 900)) &&
+        (!('bestLapRecorded' in data) || data.bestLapRecorded == null || (data.bestLapRecorded is number && data.bestLapRecorded >= 0 && data.bestLapRecorded <= 36000)) &&
+        isValidStringList(data.completedLevelIds, 100) &&
+        isValidStringList(data.completedMissions, 100) &&
+        isValidStringList(data.unlockedRewards, 100) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSavedCar(data, userId, carId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'name', 'baseVehicle', 'bodyShape', 'paintColor', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'name', 'baseVehicle', 'vehicleClass', 'bodyShape',
+          'length', 'width', 'height', 'paintColor', 'accentColor', 'finish',
+          'decalStyle', 'wheelRadius', 'tyreWidth', 'tyreCompound', 'engineType',
+          'maxPowerKw', 'maxTorqueNm', 'maxRpm', 'gearCount', 'gearRatios',
+          'finalDriveRatio', 'suspensionStiffness', 'suspensionDamping', 'rideHeight',
+          'brakeDeceleration', 'brakeBiasFront', 'spoilerShape', 'spoilerAngle',
+          'aeroPack', 'fuelCapacityL', 'chassisMassKg', 'dashboardTheme', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == carId && isValidId(data.id) &&
+        data.ownerUid is string && data.ownerUid == userId && isValidId(data.ownerUid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.baseVehicle is string && data.baseVehicle.size() <= 40 &&
+        data.bodyShape is string && data.bodyShape.size() <= 40 &&
+        data.paintColor is string && data.paintColor.size() <= 20 &&
+        (!('vehicleClass' in data) || (data.vehicleClass is string && data.vehicleClass.size() <= 40)) &&
+        (!('accentColor' in data) || (data.accentColor is string && data.accentColor.size() <= 20)) &&
+        (!('finish' in data) || (data.finish is string && data.finish.size() <= 30)) &&
+        (!('decalStyle' in data) || (data.decalStyle is string && data.decalStyle.size() <= 40)) &&
+        (!('tyreCompound' in data) || (data.tyreCompound is string && data.tyreCompound.size() <= 40)) &&
+        (!('engineType' in data) || (data.engineType is string && data.engineType.size() <= 40)) &&
+        (!('spoilerShape' in data) || (data.spoilerShape is string && data.spoilerShape.size() <= 40)) &&
+        (!('aeroPack' in data) || (data.aeroPack is string && data.aeroPack.size() <= 40)) &&
+        (!('dashboardTheme' in data) || (data.dashboardTheme is string && data.dashboardTheme.size() <= 40)) &&
+        (!('gearRatios' in data) || (data.gearRatios is list && data.gearRatios.size() <= 8)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSavedAssembly(data, userId, carId) {
+      return data.keys().hasAll([
+          'carId', 'ownerUid', 'carName', 'readinessPct', 'assemblyMap', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'carId', 'ownerUid', 'carName', 'readinessPct', 'attachedCount', 'assemblyMap', 'updatedAt'
+        ]) &&
+        data.carId is string && data.carId == carId && isValidId(data.carId) &&
+        data.ownerUid is string && data.ownerUid == userId && isValidId(data.ownerUid) &&
+        data.carName is string && data.carName.size() >= 1 && data.carName.size() <= 80 &&
+        data.readinessPct is number && data.readinessPct >= 0 && data.readinessPct <= 100 &&
+        (!('attachedCount' in data) || (data.attachedCount is number && data.attachedCount >= 0 && data.attachedCount <= 64)) &&
+        data.assemblyMap is map && data.assemblyMap.size() <= 40 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserNotification(data, userId, notifId) {
+      return data.keys().hasAll(['id', 'uid', 'title', 'message', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'title', 'message', 'read', 'createdAt']) &&
+        data.id is string && data.id == notifId && isValidId(data.id) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'level', 'xpScore', 'wins', 'missionsCompleted', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'level', 'xpScore', 'wins', 'missionsCompleted',
+          'carName', 'worldName', 'topSpeedKmh', 'category', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.level is number && data.level >= 1 && data.level <= 500 &&
+        data.xpScore is number && data.xpScore >= 0 && data.xpScore <= 10000000 &&
+        data.wins is number && data.wins >= 0 && data.wins <= 1000000 &&
+        data.missionsCompleted is number && data.missionsCompleted >= 0 && data.missionsCompleted <= 100 &&
+        (!('carName' in data) || (data.carName is string && data.carName.size() <= 80)) &&
+        (!('worldName' in data) || (data.worldName is string && data.worldName.size() <= 80)) &&
+        (!('topSpeedKmh' in data) || (data.topSpeedKmh is number && data.topSpeedKmh >= 0 && data.topSpeedKmh <= 900)) &&
+        (!('category' in data) || data.category in ['global', 'friends', 'school']) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherAssignment(data, assignmentId) {
+      return data.keys().hasAll([
+          'id', 'createdByUid', 'teacherName', 'title', 'description',
+          'worldId', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'createdByUid', 'teacherName', 'title', 'description',
+          'worldId', 'targetFormula', 'xpBonus', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == assignmentId && isValidId(data.id) &&
+        data.createdByUid is string && isValidId(data.createdByUid) &&
+        data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 600 &&
+        data.worldId is string && data.worldId.size() <= 60 &&
+        (!('targetFormula' in data) || (data.targetFormula is string && data.targetFormula.size() <= 120)) &&
+        (!('xpBonus' in data) || (data.xpBonus is number && data.xpBonus >= 0 && data.xpBonus <= 10000)) &&
+        data.status in ['active', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Admin Registry ---
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // --- Private User Profiles (PII Isolated) ---
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isTeacherOrAdmin());
+      allow list: if isTeacherOrAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'student' || isAdmin());
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().email == existing().email &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'avatarUrl', 'userXP', 'credits', 'streakDays',
+              'totalRaces', 'wins', 'mathsMasteryPct', 'topSpeedRecorded',
+              'bestLapRecorded', 'completedLevelIds', 'completedMissions',
+              'unlockedRewards', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // --- Saved Cars Subcollection (Master Gate checks parent /users/{userId}) ---
+      match /cars/{carId} {
+        allow get: if isVerifiedUser() && isValidId(userId) && isValidId(carId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isVerifiedUser() && (request.auth.uid == userId || isAdmin());
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(carId) &&
+          request.auth.uid == userId &&
+          isValidSavedCar(incoming(), userId, carId) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(carId) &&
+          isValidSavedCar(incoming(), userId, carId) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              request.auth.uid == userId &&
+              exists(/databases/$(database)/documents/users/$(userId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'baseVehicle', 'vehicleClass', 'bodyShape',
+                'length', 'width', 'height', 'paintColor', 'accentColor', 'finish',
+                'decalStyle', 'wheelRadius', 'tyreWidth', 'tyreCompound', 'engineType',
+                'maxPowerKw', 'maxTorqueNm', 'maxRpm', 'gearCount', 'gearRatios',
+                'finalDriveRatio', 'suspensionStiffness', 'suspensionDamping', 'rideHeight',
+                'brakeDeceleration', 'brakeBiasFront', 'spoilerShape', 'spoilerAngle',
+                'aeroPack', 'fuelCapacityL', 'chassisMassKg', 'dashboardTheme', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(carId) && (request.auth.uid == userId || isAdmin());
+      }
+
+      // --- Saved 3D Assemblies Subcollection ---
+      match /assemblies/{carId} {
+        allow get: if isVerifiedUser() && isValidId(userId) && isValidId(carId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isVerifiedUser() && (request.auth.uid == userId || isAdmin());
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(carId) &&
+          request.auth.uid == userId &&
+          isValidSavedAssembly(incoming(), userId, carId) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(carId) &&
+          isValidSavedAssembly(incoming(), userId, carId) &&
+          incoming().carId == existing().carId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              request.auth.uid == userId &&
+              exists(/databases/$(database)/documents/users/$(userId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'carName', 'readinessPct', 'attachedCount', 'assemblyMap', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(carId) && (request.auth.uid == userId || isAdmin());
+      }
+
+      // --- User Notifications Subcollection ---
+      match /notifications/{notificationId} {
+        allow get: if isVerifiedUser() && isValidId(userId) && isValidId(notificationId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isVerifiedUser() && (request.auth.uid == userId || isAdmin());
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(notificationId) &&
+          isValidUserNotification(incoming(), userId, notificationId) &&
+          incoming().createdAt == request.time &&
+          (request.auth.uid == userId || isTeacherOrAdmin()) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(notificationId) &&
+          isValidUserNotification(incoming(), userId, notificationId) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            isAdmin() ||
+            (
+              request.auth.uid == userId &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(notificationId) && (request.auth.uid == userId || isAdmin());
+      }
+    }
+
+    // --- Public Competitive Leaderboard (Zero PII) ---
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.xpScore >= 0;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidLeaderboardEntry(incoming(), userId) &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(userId));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidLeaderboardEntry(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'level', 'xpScore', 'wins', 'missionsCompleted',
+              'carName', 'worldName', 'topSpeedKmh', 'category', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- Teacher Classroom Assignments ---
+    match /assignments/{assignmentId} {
+      allow get: if isVerifiedUser() && isValidId(assignmentId);
+      allow list: if isVerifiedUser() && resource.data.status in ['active', 'archived'];
+
+      allow create: if isTeacherOrAdmin() &&
+        isValidId(assignmentId) &&
+        isValidTeacherAssignment(incoming(), assignmentId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isTeacherOrAdmin() &&
+        isValidId(assignmentId) &&
+        isValidTeacherAssignment(incoming(), assignmentId) &&
+        incoming().id == existing().id &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().status != 'archived' &&
+            existing().createdByUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'worldId', 'targetFormula', 'xpBonus', 'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(assignmentId);
+    }
+  }
+}

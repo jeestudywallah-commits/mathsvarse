@@ -1,0 +1,68 @@
+.focus-lens-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  cursor: zoom-in;
+}
+
+.focus-lens-wrap.is-pinned {
+  cursor: pointer;
+}
+
+.focus-lens-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #061024;
+  pointer-events: none;
+}
+
+.focus-lens-glass {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  border: 2px solid rgba(125, 211, 252, 0.85);
+  box-shadow:
+    0 12px 32px rgba(2, 8, 23, 0.72),
+    0 0 0 1px rgba(56, 189, 248, 0.45),
+    inset 0 0 18px rgba(186, 230, 253, 0.25);
+  opacity: 0;
+  transition: opacity 0.14s ease;
+  will-change: transform, opacity;
+  z-index: 15;
+}
+
+.focus-lens-glass.is-active {
+  opacity: 1;
+}
+
+.focus-lens-glass.is-pinned {
+  border-color: #fb923c;
+  box-shadow:
+    0 14px 36px rgba(2, 8, 23, 0.8),
+    0 0 0 2px rgba(251, 146, 60, 0.55),
+    inset 0 0 18px rgba(254, 215, 170, 0.25);
+}
+
+.focus-lens-hint {
+  position: absolute;
+  top: 62px;
+  right: 12px;
+  z-index: 16;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  background: rgba(8, 22, 46, 0.92);
+  border: 1px solid rgba(125, 211, 252, 0.6);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(2, 8, 23, 0.6);
+}

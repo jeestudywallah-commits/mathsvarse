@@ -1,0 +1,125 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'activeDesignName', 'totalXp', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'activeDesignName', 'totalXp', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.activeDesignName is string && data.activeDesignName.size() >= 1 && data.activeDesignName.size() <= 64
+        && data.totalXp is number && data.totalXp >= 0 && data.totalXp <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBlueprint(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'label', 'paintHex', 'wheelRadius', 'bodyLength', 'bodyWidth',
+          'bodyHeight', 'weightReduction', 'enginePower', 'gearRatio', 'spoilerAngle',
+          'fuelTank', 'aeroDragCd', 'tireGrip', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'label', 'paintHex', 'wheelRadius', 'bodyLength', 'bodyWidth',
+          'bodyHeight', 'weightReduction', 'enginePower', 'gearRatio', 'spoilerAngle',
+          'fuelTank', 'aeroDragCd', 'tireGrip', 'createdAt'
+        ])
+        && data.ownerId == userId
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
+        && data.paintHex is string && data.paintHex.size() == 7 && data.paintHex.matches('^#[0-9a-fA-F]{6}$')
+        && data.wheelRadius is number && data.wheelRadius >= 0.15 && data.wheelRadius <= 0.65
+        && data.bodyLength is number && data.bodyLength >= 3.0 && data.bodyLength <= 6.0
+        && data.bodyWidth is number && data.bodyWidth >= 1.4 && data.bodyWidth <= 2.6
+        && data.bodyHeight is number && data.bodyHeight >= 0.8 && data.bodyHeight <= 2.0
+        && data.weightReduction is number && data.weightReduction >= 0 && data.weightReduction <= 600
+        && data.enginePower is number && data.enginePower >= 80 && data.enginePower <= 1200
+        && data.gearRatio is number && data.gearRatio >= 1.5 && data.gearRatio <= 7.0
+        && data.spoilerAngle is number && data.spoilerAngle >= 0 && data.spoilerAngle <= 60
+        && data.fuelTank is number && data.fuelTank >= 10 && data.fuelTank <= 120
+        && data.aeroDragCd is number && data.aeroDragCd >= 0.1 && data.aeroDragCd <= 0.9
+        && data.tireGrip is number && data.tireGrip >= 0.5 && data.tireGrip <= 2.5
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRaceResult(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'playerName', 'won', 'playerTimeS', 'rivalTimeS',
+          'playerTopSpeedKmh', 'trackId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'playerName', 'won', 'playerTimeS', 'rivalTimeS',
+          'playerTopSpeedKmh', 'trackId', 'createdAt'
+        ])
+        && data.ownerId == userId
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 80
+        && data.won is bool
+        && data.playerTimeS is number && data.playerTimeS >= 1 && data.playerTimeS <= 3600
+        && data.rivalTimeS is number && data.rivalTimeS >= 1 && data.rivalTimeS <= 3600
+        && data.playerTopSpeedKmh is number && data.playerTopSpeedKmh >= 0 && data.playerTopSpeedKmh <= 800
+        && data.trackId is string && data.trackId.size() >= 1 && data.trackId.size() <= 24
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isVerified() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'activeDesignName', 'totalXp', 'updatedAt']);
+      allow delete: if isVerified() && isOwner(userId) && isValidId(userId);
+
+      match /blueprints/{blueprintId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(blueprintId);
+        allow list: if isOwner(userId) && isValidId(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(blueprintId)
+          && isValidBlueprint(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(blueprintId);
+      }
+
+      match /races/{raceId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(raceId);
+        allow list: if isOwner(userId) && isValidId(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(raceId)
+          && isValidRaceResult(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(raceId);
+      }
+    }
+  }
+}

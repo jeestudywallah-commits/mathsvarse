@@ -1,0 +1,87 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Cloud-synced MathVerse player progress without PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "activeDesignName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "totalXp": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "displayName", "activeDesignName", "totalXp", "createdAt", "updatedAt"]
+    },
+    "Blueprint": {
+      "title": "Car Blueprint",
+      "description": "Saved custom vehicle engineering blueprint.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "paintHex": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "maxLength": 7 },
+        "wheelRadius": { "type": "number" },
+        "bodyLength": { "type": "number" },
+        "bodyWidth": { "type": "number" },
+        "bodyHeight": { "type": "number" },
+        "weightReduction": { "type": "number" },
+        "enginePower": { "type": "number" },
+        "gearRatio": { "type": "number" },
+        "spoilerAngle": { "type": "number" },
+        "fuelTank": { "type": "number" },
+        "aeroDragCd": { "type": "number" },
+        "tireGrip": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "label",
+        "paintHex",
+        "wheelRadius",
+        "bodyLength",
+        "bodyWidth",
+        "bodyHeight",
+        "weightReduction",
+        "enginePower",
+        "gearRatio",
+        "spoilerAngle",
+        "fuelTank",
+        "aeroDragCd",
+        "tireGrip",
+        "createdAt"
+      ]
+    },
+    "RaceResult": {
+      "title": "Race Result",
+      "description": "Recorded MathVerse circuit race outcome.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "won": { "type": "boolean" },
+        "playerTimeS": { "type": "number" },
+        "rivalTimeS": { "type": "number" },
+        "playerTopSpeedKmh": { "type": "number" },
+        "trackId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "playerName", "won", "playerTimeS", "rivalTimeS", "playerTopSpeedKmh", "trackId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-scoped MathVerse player profile"
+    },
+    "/users/{userId}/blueprints/{blueprintId}": {
+      "schema": { "$ref": "#/entities/Blueprint" },
+      "description": "User saved vehicle blueprints"
+    },
+    "/users/{userId}/races/{raceId}": {
+      "schema": { "$ref": "#/entities/RaceResult" },
+      "description": "User recorded race history"
+    }
+  }
+}

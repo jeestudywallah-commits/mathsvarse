@@ -1,0 +1,6 @@
+{
+  "name": "MathVerse",
+  "description": "An interactive 3D and real-world mathematics simulation platform where every mathematical concept becomes a practical experience.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
