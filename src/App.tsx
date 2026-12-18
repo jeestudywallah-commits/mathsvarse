@@ -31,13 +31,11 @@ import {
 import { User as FirebaseUser } from 'firebase/auth';
 import mvMainMenuImg from './assets/images/mv_main_menu_1797407692996.jpg';
 import {
-  clearAccessToken,
   deleteBlueprintFromCloud,
   initAuth,
   loadCloudBlueprints,
   saveBlueprintToCloud,
   saveRaceResultToCloud,
-  signInWithGoogle,
   signOutUser,
   syncUserProfileToCloud,
 } from './lib/firebase';
@@ -47,7 +45,6 @@ import { DriveGarageGame } from './components/DriveGarageGame';
 import { EngineeringLabsView } from './components/EngineeringLabsView';
 import { GarageDock } from './components/GarageDock';
 import { GeminiChatView } from './components/GeminiChatView';
-import { GmailView } from './components/GmailView';
 import { LoadingScreen } from './components/LoadingScreen';
 import { MathCarAssemblyView } from './components/MathCarAssemblyView';
 import { MathChallengeView } from './components/MathChallengeView';
@@ -164,7 +161,6 @@ const SCREENS: {
   { id: 'multiplayer', name: 'Multiplayer', desc: 'Join online races with friends.', icon: Users },
   { id: 'assistant', name: 'AI Math Tutor', desc: 'Ask questions about car speed or Class 9–12 math.', icon: Bot },
   { id: 'profile', name: 'Driver Profile', desc: 'View your saved builds and race results.', icon: User },
-  { id: 'gmail', name: 'Gmail', desc: 'Send your race results by email.', icon: Mail },
   { id: 'settings', name: 'Settings', desc: 'Change graphics, weather, units, and sound.', icon: Settings },
 ];
 
@@ -255,10 +251,6 @@ function ScreenContent({
   onSolveMath,
   onFinishTimedMath,
   onLaunchMultiplayerRace,
-  gmailToken,
-  userEmail,
-  onGoogleSignIn,
-  onGmailTokenExpired,
   cbseDoneIds,
   onSelectCbseClass,
 }: {
@@ -296,10 +288,6 @@ function ScreenContent({
   onSolveMath: (ch: MathChallenge) => void;
   onFinishTimedMath: (score: number) => void;
   onLaunchMultiplayerRace: (trackId: TrackId) => void;
-  gmailToken: string | null;
-  userEmail: string | null;
-  onGoogleSignIn: () => Promise<void>;
-  onGmailTokenExpired: () => void;
   cbseDoneIds: string[];
   onSelectCbseClass: (cls: CbseClassId) => void;
 }) {
@@ -521,18 +509,6 @@ function ScreenContent({
 
       {active === 'assistant' && <GeminiChatView design={playerDesign} stats={playerStats} />}
 
-      {active === 'gmail' && (
-        <GmailView
-          accessToken={gmailToken}
-          userEmail={userEmail}
-          onSignIn={onGoogleSignIn}
-          onTokenExpired={onGmailTokenExpired}
-          playerDesign={playerDesign}
-          playerStats={playerStats}
-          latestResult={latestResult}
-        />
-      )}
-
       {active === 'settings' && (
         <SettingsView
           trackId={trackId}
@@ -615,27 +591,13 @@ export default function App() {
   const [latestResult, setLatestResult] = useState<RaceResultSummary | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
-  const [gmailToken, setGmailToken] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
 
-  const handleNavigate = useCallback(
-    (screenId: ShellScreenId) => {
-      if (screenId !== 'home' && !fbUser) {
-        setShowLoginModal(true);
-        return;
-      }
-      setActive(screenId);
-      setMoreOpen(false);
-    },
-    [fbUser]
-  );
-
-  useEffect(() => {
-    if (authReady && !fbUser && active !== 'home') {
-      setShowLoginModal(true);
-    }
-  }, [authReady, fbUser, active]);
+  const handleNavigate = useCallback((screenId: ShellScreenId) => {
+    setActive(screenId);
+    setMoreOpen(false);
+  }, []);
 
   const selectedRival = useMemo(
     () => AI_RIVALS.find((r) => r.id === rivalId) ?? AI_RIVALS[0],
@@ -705,30 +667,16 @@ export default function App() {
 
   useEffect(() => {
     const unsub = initAuth(
-      (user, token) => {
+      (user) => {
         setFbUser(user);
-        setGmailToken(token);
         setAuthReady(true);
       },
       () => {
         setFbUser(null);
-        setGmailToken(null);
         setAuthReady(true);
       }
     );
     return unsub;
-  }, []);
-
-  const handleGoogleSignIn = useCallback(async () => {
-    const result = await signInWithGoogle();
-    setFbUser(result.user);
-    setGmailToken(result.accessToken);
-    setAuthReady(true);
-  }, []);
-
-  const handleGmailTokenExpired = useCallback(() => {
-    clearAccessToken();
-    setGmailToken(null);
   }, []);
 
   useEffect(() => {
@@ -1113,7 +1061,7 @@ export default function App() {
             </button>
           ) : (
             <button
-              onClick={() => void handleGoogleSignIn()}
+              onClick={() => setShowLoginModal(true)}
               className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#078bdc] hover:bg-[#1aa0f0] text-white font-sans font-semibold cursor-pointer"
             >
               <LogIn className="w-3.5 h-3.5" />
@@ -1617,10 +1565,6 @@ export default function App() {
                   setTrackId(tId);
                   startRace();
                 }}
-                gmailToken={gmailToken}
-                userEmail={fbUser?.email ?? null}
-                onGoogleSignIn={handleGoogleSignIn}
-                onGmailTokenExpired={handleGmailTokenExpired}
                 cbseDoneIds={cbseDoneIds}
                 onSelectCbseClass={(cls) => {
                   setCbseClassId(cls);
@@ -1635,6 +1579,9 @@ export default function App() {
       {showLoginModal && (
         <LoginModal
           onSuccess={() => {
+            setShowLoginModal(false);
+          }}
+          onClose={() => {
             setShowLoginModal(false);
           }}
         />

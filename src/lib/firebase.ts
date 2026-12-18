@@ -2,10 +2,12 @@ import { initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -31,25 +33,7 @@ const firestoreDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string })
 export const db = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
 export const auth = getAuth(app);
 
-export const GMAIL_SCOPES = [
-  'https://mail.google.com/',
-  'https://www.googleapis.com/auth/gmail.addons.current.action.compose',
-  'https://www.googleapis.com/auth/gmail.addons.current.message.action',
-  'https://www.googleapis.com/auth/gmail.addons.current.message.metadata',
-  'https://www.googleapis.com/auth/gmail.addons.current.message.readonly',
-  'https://www.googleapis.com/auth/gmail.compose',
-  'https://www.googleapis.com/auth/gmail.insert',
-  'https://www.googleapis.com/auth/gmail.labels',
-  'https://www.googleapis.com/auth/gmail.metadata',
-  'https://www.googleapis.com/auth/gmail.modify',
-  'https://www.googleapis.com/auth/gmail.readonly',
-  'https://www.googleapis.com/auth/gmail.send',
-  'https://www.googleapis.com/auth/gmail.settings.basic',
-  'https://www.googleapis.com/auth/gmail.settings.sharing',
-];
-
 const googleProvider = new GoogleAuthProvider();
-GMAIL_SCOPES.forEach((scope) => googleProvider.addScope(scope));
 
 let isSigningIn = false;
 let cachedAccessToken: string | null = null;
@@ -137,6 +121,15 @@ export function initAuth(
   });
 }
 
+void getRedirectResult(auth)
+  .then((result) => {
+    if (result?.user) {
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      cachedAccessToken = credential?.accessToken ?? null;
+    }
+  })
+  .catch(() => {});
+
 export async function signInWithGoogle(): Promise<{ user: User; accessToken: string | null }> {
   try {
     isSigningIn = true;
@@ -144,6 +137,13 @@ export async function signInWithGoogle(): Promise<{ user: User; accessToken: str
     const credential = GoogleAuthProvider.credentialFromResult(result);
     cachedAccessToken = credential?.accessToken ?? null;
     return { user: result.user, accessToken: cachedAccessToken };
+  } catch (popupErr: any) {
+    try {
+      await signInWithRedirect(auth, googleProvider);
+      return { user: auth.currentUser!, accessToken: null };
+    } catch (redirectErr: any) {
+      throw redirectErr || popupErr;
+    }
   } finally {
     isSigningIn = false;
   }

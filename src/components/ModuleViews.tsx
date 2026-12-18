@@ -62,7 +62,6 @@ export type ShellScreenId =
   | 'inventory'
   | 'assistant'
   | 'profile'
-  | 'gmail'
   | 'cbse'
   | 'toolkit'
   | 'certificate'
