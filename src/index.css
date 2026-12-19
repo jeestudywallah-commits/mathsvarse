@@ -102,3 +102,20 @@ input[type="range"].mv-slider:focus-visible::-webkit-slider-thumb {
 .mv-scroll::-webkit-scrollbar-thumb:hover {
   background: #2b4e86;
 }
+
+/* Anti-copy text selection deterrent (keeps inputs, editors, and opt-in areas usable) */
+.mv-protected-surface body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.mv-protected-surface input,
+.mv-protected-surface textarea,
+.mv-protected-surface select,
+.mv-protected-surface [contenteditable="true"],
+.mv-protected-surface [data-allow-copy],
+.mv-protected-surface [data-allow-select] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+

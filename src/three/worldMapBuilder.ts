@@ -40,6 +40,65 @@ export interface TrafficCruiser {
   limit: number;
 }
 
+export interface WorldStuntRamp {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  rotationY: number;
+  width: number;
+  length: number;
+  height: number;
+  boostMultiplier: number;
+}
+
+export const WORLD_STUNT_RAMPS: WorldStuntRamp[] = [
+  {
+    id: 'ramp-metro-skyline',
+    name: 'Metro Skyline Mega Ramp',
+    x: 0,
+    z: -70,
+    rotationY: 0,
+    width: 12,
+    length: 16,
+    height: 3.8,
+    boostMultiplier: 1.5,
+  },
+  {
+    id: 'ramp-desert-strip',
+    name: 'Mojave Supersonic Ramp',
+    x: -260,
+    z: 180,
+    rotationY: Math.PI,
+    width: 12,
+    length: 18,
+    height: 4.4,
+    boostMultiplier: 1.6,
+  },
+  {
+    id: 'ramp-coastal-crest',
+    name: 'Coastal Cliff Jump Ramp',
+    x: 230,
+    z: 210,
+    rotationY: -Math.PI / 2,
+    width: 11,
+    length: 15,
+    height: 3.9,
+    boostMultiplier: 1.5,
+  },
+  {
+    id: 'ramp-proving-ground',
+    name: 'Proving Ground Stunt Wedge',
+    x: 0,
+    z: 200,
+    rotationY: Math.PI,
+    width: 12,
+    length: 17,
+    height: 4.0,
+    boostMultiplier: 1.55,
+  },
+];
+
 export const WORLD_HALF_EXTENT = 540;
 
 export const OPEN_WORLD_ZONES: WorldZoneMarker[] = [
@@ -174,6 +233,7 @@ export interface BuiltOpenWorld {
   zoneBeacons: THREE.Mesh[];
   waypointBeam: THREE.Mesh;
   rainPoints: THREE.Points;
+  ramps: WorldStuntRamp[];
   update: (t: number, dt: number, weather: 'dry' | 'rain' | 'sandstorm', playerX: number, playerZ: number) => void;
   setWaypoint: (x: number, z: number) => void;
   dispose: () => void;
@@ -821,6 +881,93 @@ export function buildOpenWorldMap(highDetail: boolean): BuiltOpenWorld {
   rainPoints.visible = false;
   root.add(rainPoints);
 
+  // 3D Stunt Jump Ramps
+  const rampDeckMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.65 })
+  );
+  const rampRailMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+  const rampChevronMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+  const rampGlowSignMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+
+  for (const r of WORLD_STUNT_RAMPS) {
+    const rampGroup = new THREE.Group();
+    rampGroup.position.set(r.x, 0, r.z);
+    rampGroup.rotation.y = r.rotationY;
+
+    const w = r.width;
+    const l = r.length;
+    const h = r.height;
+
+    // Wedge incline geometry
+    const wedgeGeo = trackGeo(new THREE.BufferGeometry());
+    const vertices = new Float32Array([
+      // Ramp inclined surface
+      -w / 2, 0.05, -l / 2,
+      w / 2, 0.05, -l / 2,
+      w / 2, h, l / 2,
+
+      -w / 2, 0.05, -l / 2,
+      w / 2, h, l / 2,
+      -w / 2, h, l / 2,
+
+      // Back vertical wall
+      -w / 2, 0, l / 2,
+      w / 2, 0, l / 2,
+      w / 2, h, l / 2,
+
+      -w / 2, 0, l / 2,
+      w / 2, h, l / 2,
+      -w / 2, h, l / 2,
+
+      // Left triangle side
+      -w / 2, 0, -l / 2,
+      -w / 2, 0, l / 2,
+      -w / 2, h, l / 2,
+
+      // Right triangle side
+      w / 2, 0, -l / 2,
+      w / 2, h, l / 2,
+      w / 2, 0, l / 2,
+    ]);
+    wedgeGeo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+    wedgeGeo.computeVertexNormals();
+    const wedgeMesh = new THREE.Mesh(wedgeGeo, rampDeckMat);
+    rampGroup.add(wedgeMesh);
+
+    // Glowing Neon Cyan Safety Railings
+    for (const sx of [-w / 2, w / 2]) {
+      const railGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, l, 8));
+      railGeo.rotateX(Math.PI / 2);
+      railGeo.rotateX(Math.atan2(h, l));
+      const rail = new THREE.Mesh(railGeo, rampRailMat);
+      rail.position.set(sx, h * 0.5 + 0.22, 0);
+      rampGroup.add(rail);
+
+      // Vertical support posts
+      for (const sz of [-l * 0.4, 0, l * 0.4]) {
+        const postH = ((sz + l / 2) / l) * h + 0.22;
+        const postGeo = trackGeo(new THREE.CylinderGeometry(0.1, 0.1, postH, 6));
+        const post = new THREE.Mesh(postGeo, rampDeckMat);
+        post.position.set(sx, postH * 0.5, sz);
+        rampGroup.add(post);
+      }
+    }
+
+    // Launch Direction Hazard Chevrons
+    const chevAngle = Math.atan2(h, l);
+    for (let c = 0; c < 3; c++) {
+      const cz = -l * 0.25 + c * (l * 0.3);
+      const cy = ((cz + l / 2) / l) * h + 0.08;
+      const chevGeo = trackGeo(new THREE.BoxGeometry(w * 0.65, 0.06, 0.9));
+      chevGeo.rotateX(chevAngle);
+      const chev = new THREE.Mesh(chevGeo, c % 2 === 0 ? rampChevronMat : rampGlowSignMat);
+      chev.position.set(0, cy, cz);
+      rampGroup.add(chev);
+    }
+
+    root.add(rampGroup);
+  }
+
   const setWaypoint = (x: number, z: number) => {
     waypointBeam.position.set(x, 27.5, z);
   };
@@ -871,6 +1018,7 @@ export function buildOpenWorldMap(highDetail: boolean): BuiltOpenWorld {
     zoneBeacons,
     waypointBeam,
     rainPoints,
+    ramps: WORLD_STUNT_RAMPS,
     update,
     setWaypoint,
     dispose,

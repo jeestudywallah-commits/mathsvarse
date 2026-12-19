@@ -6,6 +6,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI } from '@google/genai';
+import {
+  LICENSE_PROTECTION_ENABLED,
+  computeInstallId,
+  isHostAuthorized,
+  normalizeHostname,
+  parseAllowedHosts,
+} from './src/security/licenseConfig.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -83,15 +90,293 @@ function extractApiError(err: unknown): { status: number; message: string } {
   return { status: 500, message: String(err || 'Gemini API request failed.') };
 }
 
+const LICENSE_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+const LICENSE_RATE_WINDOW_MS = 15 * 60 * 1000;
+const LICENSE_RATE_MAX_FAILS = 10;
+
+interface LicenseTokenPayload {
+  host: string;
+  installId: string;
+  exp: number;
+  nonce: string;
+}
+
+interface StoredClaimedKey {
+  salt: Buffer;
+  hash: Buffer;
+}
+
+const sessionSigningSecret =
+  process.env.LICENSE_SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+let claimedKeyRecord: StoredClaimedKey | null = null;
+const failedVerifyAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function getRequestHost(req: express.Request): string {
+  const forwarded = req.headers['x-forwarded-host'];
+  const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded || req.headers.host || '';
+  return normalizeHostname(String(raw));
+}
+
+function getClientIp(req: express.Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded || req.socket.remoteAddress || 'unknown';
+  return String(raw).split(',')[0].trim().slice(0, 64) || 'unknown';
+}
+
+function checkRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const entry = failedVerifyAttempts.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (entry.count >= LICENSE_RATE_MAX_FAILS) {
+    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function recordFailedAttempt(ip: string): void {
+  const now = Date.now();
+  const entry = failedVerifyAttempts.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    failedVerifyAttempts.set(ip, { count: 1, resetAt: now + LICENSE_RATE_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+  if (failedVerifyAttempts.size > 500) {
+    for (const [key, val] of failedVerifyAttempts.entries()) {
+      if (now >= val.resetAt) failedVerifyAttempts.delete(key);
+    }
+  }
+}
+
+function clearFailedAttempts(ip: string): void {
+  failedVerifyAttempts.delete(ip);
+}
+
+function hashScrypt(value: string, salt: Buffer): Buffer {
+  return crypto.scryptSync(value, salt, 32);
+}
+
+function getEnvSecurityKey(): string {
+  return process.env.LICENSE_SECURITY_KEY?.trim() || '';
+}
+
+function verifySubmittedKey(submittedKey: string): 'ok' | 'invalid' | 'needs_setup' {
+  const envKey = getEnvSecurityKey();
+  if (envKey) {
+    // Derive fixed-length SHA-256 digests before timingSafeEqual so lengths never leak.
+    const expected = crypto.createHash('sha256').update(envKey).digest();
+    const actual = crypto.createHash('sha256').update(submittedKey).digest();
+    return crypto.timingSafeEqual(expected, actual) ? 'ok' : 'invalid';
+  }
+  if (claimedKeyRecord) {
+    const candidate = hashScrypt(submittedKey, claimedKeyRecord.salt);
+    return crypto.timingSafeEqual(candidate, claimedKeyRecord.hash) ? 'ok' : 'invalid';
+  }
+  return 'needs_setup';
+}
+
+function signLicenseToken(payload: LicenseTokenPayload): string {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', sessionSigningSecret)
+    .update(body)
+    .digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyLicenseToken(
+  authHeader: string | undefined,
+  expectedHost: string
+): LicenseTokenPayload | null {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0 || dotIdx >= token.length - 1) return null;
+
+  const body = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  const expectedSig = crypto
+    .createHmac('sha256', sessionSigningSecret)
+    .update(body)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as LicenseTokenPayload;
+    if (
+      !parsed ||
+      typeof parsed.host !== 'string' ||
+      typeof parsed.exp !== 'number' ||
+      Date.now() > parsed.exp
+    ) {
+      return null;
+    }
+    if (normalizeHostname(parsed.host) !== expectedHost) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
+
+  const allowedHosts = parseAllowedHosts(process.env.LICENSE_ALLOWED_HOSTS);
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, hasGeminiKey: Boolean(getAiClient()) });
   });
 
+  app.get('/api/license/status', (req, res) => {
+    const host = getRequestHost(req);
+    const installId = computeInstallId(host, String(req.headers['user-agent'] || ''));
+    const hostAuthorized = isHostAuthorized(host, allowedHosts);
+    const tokenPayload = verifyLicenseToken(req.headers.authorization, host);
+    const unlocked = Boolean(tokenPayload);
+    const hasEnvKey = Boolean(getEnvSecurityKey());
+    const needsSetup = !hasEnvKey && !claimedKeyRecord;
+    const canClaim = needsSetup && hostAuthorized;
+
+    res.json({
+      enabled: LICENSE_PROTECTION_ENABLED,
+      mode: 'server',
+      authorized: !LICENSE_PROTECTION_ENABLED || hostAuthorized || unlocked,
+      hostAuthorized,
+      unlocked,
+      needsSetup,
+      canClaim,
+      hasEnvKey,
+      host,
+      installId,
+      allowedHostCount: allowedHosts.length,
+    });
+  });
+
+  app.post('/api/license/verify', (req, res) => {
+    const ip = getClientIp(req);
+    const rate = checkRateLimit(ip);
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: `Too many invalid attempts. Wait ${rate.retryAfterSec} seconds and try again.`,
+      });
+      return;
+    }
+
+    const rawKey = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
+    if (!rawKey || rawKey.length > 256) {
+      res.status(400).json({ error: 'Enter a valid security key.' });
+      return;
+    }
+
+    const result = verifySubmittedKey(rawKey);
+    if (result === 'needs_setup') {
+      res.status(409).json({
+        error: 'No security key is configured yet. Set LICENSE_SECURITY_KEY on the server or claim it from an authorized host.',
+        needsSetup: true,
+      });
+      return;
+    }
+
+    if (result !== 'ok') {
+      recordFailedAttempt(ip);
+      res.status(401).json({ error: 'Invalid security key. Access remains locked.' });
+      return;
+    }
+
+    clearFailedAttempts(ip);
+    const host = getRequestHost(req);
+    const installId = computeInstallId(host, String(req.headers['user-agent'] || ''));
+    const exp = Date.now() + LICENSE_TOKEN_TTL_MS;
+    const token = signLicenseToken({
+      host,
+      installId,
+      exp,
+      nonce: crypto.randomUUID().slice(0, 12),
+    });
+
+    res.json({
+      unlocked: true,
+      token,
+      expiresAt: exp,
+      host,
+      installId,
+    });
+  });
+
+  app.post('/api/license/claim', (req, res) => {
+    const host = getRequestHost(req);
+    if (!isHostAuthorized(host, allowedHosts)) {
+      res.status(403).json({
+        error: 'A security key can only be created from an authorized host or via LICENSE_SECURITY_KEY.',
+      });
+      return;
+    }
+
+    if (getEnvSecurityKey() || claimedKeyRecord) {
+      res.status(409).json({
+        error: 'A security key is already configured for this server.',
+      });
+      return;
+    }
+
+    const rawKey = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
+    if (rawKey.length < 8 || rawKey.length > 128) {
+      res.status(400).json({
+        error: 'Choose a security key between 8 and 128 characters.',
+      });
+      return;
+    }
+
+    const salt = crypto.randomBytes(16);
+    const hash = hashScrypt(rawKey, salt);
+    claimedKeyRecord = { salt, hash };
+
+    const installId = computeInstallId(host, String(req.headers['user-agent'] || ''));
+    const exp = Date.now() + LICENSE_TOKEN_TTL_MS;
+    const token = signLicenseToken({
+      host,
+      installId,
+      exp,
+      nonce: crypto.randomUUID().slice(0, 12),
+    });
+
+    res.json({
+      unlocked: true,
+      claimed: true,
+      token,
+      expiresAt: exp,
+      host,
+      installId,
+    });
+  });
+
+  app.post('/api/license/lock', (_req, res) => {
+    res.json({ ok: true, unlocked: false });
+  });
+
   app.post('/api/chat', async (req, res) => {
+    if (LICENSE_PROTECTION_ENABLED) {
+      const host = getRequestHost(req);
+      const hostAuthorized = isHostAuthorized(host, allowedHosts);
+      const validToken = verifyLicenseToken(req.headers.authorization, host);
+      if (!hostAuthorized && !validToken) {
+        res.status(403).json({
+          error: 'This installation is not authorized. Enter a valid security key to unlock access.',
+        });
+        return;
+      }
+    }
+
     const ai = getAiClient();
     if (!ai) {
       res.status(503).json({

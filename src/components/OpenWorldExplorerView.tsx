@@ -7,17 +7,23 @@ import {
   Filter,
   Flame,
   Map as MapIcon,
+  Moon,
   Navigation,
   RefreshCw,
   Scan,
   Shield,
   Sparkles,
+  Sun,
   Target,
+  Volume2,
+  VolumeX,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
+import { EngineAudioSynth } from '../audio/engineAudio';
 import { CbseClassId } from '../math/cbseCurriculum';
-import { CarDesign, computeCarStats } from '../math/carPhysics';
+import { CarDesign, computeCarStats, MAX_ENGINE_RPM } from '../math/carPhysics';
 import {
   CITY_DISCOVERY_MISSIONS,
   CITY_MATH_LANDMARKS,
